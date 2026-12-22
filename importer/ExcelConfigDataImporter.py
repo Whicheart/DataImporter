@@ -1,4 +1,7 @@
-"""统一导入入口：按 SPECS 表把 ExcelBinOutput/ 的 JSON 导入 MongoDB。
+"""统一入库脚本：按 SPECS 表把 ExcelBinOutput/ 的 JSON 导入 MongoDB。
+
+只把明文字段写进数据库：原始明文字段和 FieldMap 中改成英文名的字段。
+舍弃、占位、不变三类字段不入库；未登记的混淆字段仍会报错。
 
 用法（在 importer/ 目录或仓库根目录都能跑）：
     python ExcelConfigDataImporter.py --list                列出全部表与目标集合
@@ -9,8 +12,8 @@
 
 预检四道闸门，任何一道不过就整体放弃，库里一个字都不会动：
     1. 文件存在且能解析
-    2. 混淆字段覆盖率必须 100%（FieldMap.json 决定每个混淆字段的去向）
-    3. 哈希字段必须被命名或登记（标量 >2^53、整数数组 >2^31）
+    2. 混淆字段覆盖率必须 100%（FieldMap.json 登记每个混淆代号，未知代号报错）
+    3. 将入库的哈希字段必须被命名或登记（标量 >2^53、整数数组 >2^31）
     4. 主键/分组键必须存在
 """
 import os
@@ -174,8 +177,8 @@ def load_all(specs):
 
 
 def preflight(specs, records_by_path, field_map):
-    """四道闸门。通过返回占位名上下文，否则抛 PreflightError。"""
-    missing, plain_keys, seen = scan_coverage(specs, records_by_path, field_map)
+    """四道闸门。通过返回入库上下文，否则抛 PreflightError。"""
+    missing, _plain_keys, seen = scan_coverage(specs, records_by_path, field_map)
     if missing:
         lines = ["混淆字段覆盖率不足（%d/%d）：" % (len(seen) - len(missing), len(seen))]
         for token, count in sorted(missing.items(), key=lambda item: -item[1]):
@@ -206,7 +209,7 @@ def preflight(specs, records_by_path, field_map):
         print("提示：FieldMap 中有 %d 条未在本批数据里出现：%s"
               % (len(unused), "、".join(unused[:10]) + ("…" if len(unused) > 10 else "")))
 
-    return Context(field_map, plain_keys)
+    return Context(field_map)
 
 
 def run(argv):

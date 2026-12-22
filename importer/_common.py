@@ -1,12 +1,12 @@
-"""公共导入逻辑：FieldMap 驱动的字段清洗、覆盖率预检与文档构建。
+"""公共导入逻辑：FieldMap 驱动的字段清洗、覆盖率预检与入库记录构建。
 
 所有 ExcelBinOutput/ 下的表共用这一套规则：
-    - FieldMap.json 决定每个混淆字段的去向（改名 / 丢弃 / 保留原名 / 占位名）
-    - 名字以 TextMapHash 结尾的标量，转字符串
+    - 数据库只收明文字段：FieldMap 里的明文改名和原始明文字段
+    - 舍弃、占位、不变三类字段不进数据库
+    - 明文字段中名字带 Hash 的标量，转字符串
     - HASH_LIST_FIELDS 里登记的哈希数组，逐元素转字符串
-    - 任何未登记的混淆字段、未登记的哈希字段，一律在入库前报错退出
+    - 任何未登记的混淆字段，一律在入库前报错退出
 """
-import hashlib
 import json
 import os
 import re
@@ -19,7 +19,8 @@ HASH_LIST_FIELDS = {"tips", "textList", "paramDescList", "jumpDescs"}   # 名字
 BIG_INT = 2 ** 53        # 超过它，JSON 按 double 解析时已经丢精度
 UINT32_ISH = 2 ** 31     # 游戏内 id 都在 1e8 量级，超过它基本就是哈希
 
-PLACEHOLDER_KINDS = ("TextMapHash", "Type", "isAaaa")
+# 占位标记
+PLACEHOLDER_KINDS = ("isAaaa", "aaaaTextMapHash", "aaaaType")
 
 
 class PreflightError(Exception):
@@ -40,13 +41,13 @@ class SpecError(PreflightError):
 
 # ---------- FieldMap ----------
 class FieldMap:
-    """把 FieldMap.json 拆成四类：改名、丢弃、保留原名、占位名。"""
+    """把 FieldMap.json 拆成四类：明文改名、舍弃、不变、占位。"""
 
     def __init__(self, rename, drop, keep, placeholder):
         self.rename = rename            # obf -> 明文
         self.drop = drop                # set(obf)，值为 ""
         self.keep = keep                # set(obf)，明文与混淆名相同
-        self.placeholder = placeholder  # obf -> kind（TextMapHash / Type / isAaaa）
+        self.placeholder = placeholder  # obf -> 占位标记
 
     def is_covered(self, key):
         return (key in self.rename or key in self.drop
@@ -56,11 +57,11 @@ class FieldMap:
         if key in self.rename:
             return "改名 %s" % self.rename[key]
         if key in self.drop:
-            return "丢弃"
+            return "舍弃"
         if key in self.keep:
-            return "保留原名"
+            return "不变"
         if key in self.placeholder:
-            return "占位名 %s" % self.placeholder[key]
+            return "占位 %s" % self.placeholder[key]
         return "未登记"
 
 
@@ -81,46 +82,17 @@ def load_field_map(path=FIELD_MAP_PATH):
     return FieldMap(rename, drop, keep, placeholder)
 
 
-# ---------- 占位名 ----------
-def _derive_letters(token, salt, size=4):
-    """由令牌派生固定的小写字母串：看起来随机，但每次运行结果一致。"""
-    digest = hashlib.md5(("%s#%d" % (token, salt)).encode("utf-8")).hexdigest()
-    return "".join(chr(ord("a") + int(c, 16)) for c in digest[:size])
-
-
 class Context:
-    """一次运行内共享的状态：占位名缓存与已占用字段名。"""
+    """一次入库共同使用的字段映射。"""
 
-    def __init__(self, field_map, used_names=None):
+    def __init__(self, field_map):
         self.fm = field_map
-        self.memo = {}
-        self.used = set(used_names or ())
-        self.used.update(field_map.rename.values())
-
-    def placeholder_name(self, token):
-        if token in self.memo:
-            return self.memo[token]
-
-        kind = self.fm.placeholder[token]
-        salt = 0
-        while True:
-            letters = _derive_letters(token, salt)
-            if kind == "TextMapHash":
-                name = letters + "TextMapHash"
-            elif kind == "Type":
-                name = letters + "Type"
-            else:
-                name = "is" + letters.capitalize()
-            if name not in self.used:
-                break
-            salt += 1
-
-        self.memo[token] = name
-        self.used.add(name)
-        return name
 
 
 # ---------- 字段清洗 ----------
+_SKIP = object()       # 嵌套字段被筛空，整个字段都不入库
+
+
 def _convert_scalar(key, value):
     """标量转换：哈希标量转字符串；哈希数组的元素也走这里。"""
     if value is None:
@@ -133,26 +105,32 @@ def _convert_scalar(key, value):
 
 
 def _clean_pair(ctx, key, value):
-    """返回 (新字段名, 新值)；命中丢弃时返回 (None, None)。"""
+    """返回 (新字段名, 新值)；非明文字段或被筛空时返回 (None, None)。"""
     fm = ctx.fm
-    if key in fm.drop:
-        return None, None
     if key in fm.rename:
         key = fm.rename[key]
-    elif key in fm.keep:
-        pass
-    elif key in fm.placeholder:
-        key = ctx.placeholder_name(key)
+    elif key in fm.drop or key in fm.keep or key in fm.placeholder:
+        return None, None
     elif OBF_PATTERN.match(key):
         raise UncoveredFieldError("混淆字段未登记：%s" % key)
-    return key, _clean_value(ctx, key, value)
+    new_value = _clean_value(ctx, key, value)
+    if new_value is _SKIP:
+        return None, None
+    return key, new_value
 
 
 def _clean_value(ctx, key, value):
     if isinstance(value, dict):
         return _clean_dict(ctx, value)
     if isinstance(value, list):
-        return [_clean_value(ctx, key, item) for item in value]
+        out = []
+        for item in value:
+            new_item = _clean_value(ctx, key, item)
+            if new_item is not _SKIP:
+                out.append(new_item)
+        if value and not out:
+            return _SKIP
+        return out
     return _convert_scalar(key, value)
 
 
@@ -162,6 +140,8 @@ def _clean_dict(ctx, record):
         new_key, new_value = _clean_pair(ctx, key, value)
         if new_key is not None:
             out[new_key] = new_value
+    if record and not out:
+        return _SKIP
     return out
 
 
@@ -209,7 +189,7 @@ def _walk_keys(value, sink):
 
 
 def _walk_plain_keys(value, sink):
-    """收集所有非混淆字段名，用来防止随机占位名与明文撞名。"""
+    """收集所有非混淆字段名。"""
     if isinstance(value, dict):
         for key, child in value.items():
             if not OBF_PATTERN.match(key):
@@ -263,18 +243,11 @@ def scan_hash_fields(specs, records_by_path, field_map):
         if isinstance(value, dict):
             for key, child in value.items():
                 if OBF_PATTERN.match(key):
-                    if key in field_map.drop:
-                        continue                    # 反正要丢，不参与检查
+                    if (key in field_map.drop or key in field_map.keep
+                            or key in field_map.placeholder):
+                        continue                    # 这三类不入库，不参与检查
                     if key in field_map.rename:
                         key = field_map.rename[key]
-                    elif key in field_map.placeholder:
-                        kind = field_map.placeholder[key]
-                        if kind == "TextMapHash":
-                            key = "xTextMapHash"
-                        elif kind == "Type":
-                            key = "xType"
-                        else:
-                            key = "isX"
                 reason = _looks_like_hash(key, child)
                 if reason:
                     problems.append((path, key, reason))
