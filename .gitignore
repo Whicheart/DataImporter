@@ -1,19 +1,18 @@
-# 游戏数据
 ExcelBinOutput/
 TextMap/
 Readable/
-temp/
 Raw/
 
-# 字段分析工具的输出
 AnalysisResult.txt
+mapping_report.md
 
-# Python
+temp/
+tests/
+
 __pycache__/
 *.py[cod]
 *.pyo
 
-# 编辑器 / 系统
 .vscode/
 .idea/
 .DS_Store
