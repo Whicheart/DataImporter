@@ -6,7 +6,7 @@
 只处理混淆字段。旧数据看根目录 ExcelBinOutput 和 FieldMap.json，新数据看
 Raw/ExcelBinOutput。结果写根目录的两个文件：
   FieldMap.new.json   新映射；自动确定的已填好，待确认的写 null，等你改
-  mapping_report.md   已处理表和待你处理表
+  mapping_report.md   已处理表和待处理表
 
 不连接数据库，不改根目录旧数据、旧 FieldMap 或 Raw。
 """
@@ -798,7 +798,7 @@ def build_report(model: dict, handled: dict[str, dict], unresolved: dict[str, st
     lines += markdown_table(
         ["新代号", "所在集合", "旧版代号", "映射值", "类别", "怎么定的", "把握", "一致行/共同存在行"], auto_rows
     )
-    lines += ["", f"## 待你处理（{len(pending_rows)} 项）", ""]
+    lines += ["", f"## 待处理（{len(pending_rows)} 项）", ""]
     if pending_rows:
         lines += markdown_table(
             ["待确认字段", "问题类型", "所在集合", "出现条数", "类型和样本", "可能来源", "为什么没定、要你定什么"], pending_rows
@@ -852,7 +852,7 @@ def main() -> int:
     print(f"旧数据：根目录 ExcelBinOutput（{model['old_file_count']} 个文件）+ FieldMap.json")
     print(f"新数据：Raw/ExcelBinOutput（{model['new_file_count']} 个文件）")
     print(f"已处理：{len(handled)} 个混淆字段；其中自动 {sum(1 for x in handled.values() if x['action'] != 'manual')} 个，人工确认 {sum(1 for x in handled.values() if x['action'] == 'manual')} 个")
-    print(f"待你处理：{len(unresolved)} 个混淆字段" + (f"，另有 {anomalies} 条异常" if anomalies else ""))
+    print(f"待处理：{len(unresolved)} 个混淆字段" + (f"，另有 {anomalies} 条异常" if anomalies else ""))
     print(f"已写：{WORK_MAP.name}")
     print(f"已写：{REPORT.name}")
     if unresolved:
