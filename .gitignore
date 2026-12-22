@@ -1,10 +1,11 @@
-# 游戏原数据（外部导出，不纳入版本控制）
+# 游戏数据
 ExcelBinOutput/
 TextMap/
 Readable/
 temp/
+Raw/
 
-# 字段分析工具的输出（每次运行覆盖）
+# 字段分析工具的输出
 AnalysisResult.txt
 
 # Python
