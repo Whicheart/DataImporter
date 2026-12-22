@@ -23,30 +23,43 @@ UINT32_ISH = 2 ** 31     # 游戏内 id 都在 1e8 量级，超过它基本就�
 PLACEHOLDER_KINDS = ("isAaaa", "aaaaTextMapHash", "aaaaType")
 
 DEFAULT_DB_NAME = "GI"
+TEST_DB_NAME = "GI_Test"
+TEST_FIELD_MAP_PATH = os.path.join(BASE_DIR, "..", "FieldMap.new.json")
 DB_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,63}$")
 
 
-def parse_db_option(argv):
-    """取出可选的 --db 参数，返回 (数据库名, 其余参数)；不指定时默认 GI。"""
+def parse_import_options(argv):
+    """取出 --db / --test，返回 (数据库名, 是否测试模式, 其余参数)。"""
     db_name = DEFAULT_DB_NAME
+    db_given = False
+    use_raw = False
     remaining = []
     index = 0
     while index < len(argv):
         arg = argv[index]
-        if arg == "--db":
+        if arg == "--test":
+            use_raw = True
+            index += 1
+        elif arg == "--db":
             if index + 1 >= len(argv) or argv[index + 1].startswith("--"):
                 raise ValueError("--db 后面要写数据库名，例如 --db GI_Test")
             db_name = argv[index + 1]
+            db_given = True
             index += 2
         elif arg.startswith("--db="):
             db_name = arg[len("--db="):]
+            db_given = True
             index += 1
         else:
             remaining.append(arg)
             index += 1
+    if use_raw:
+        if db_given:
+            raise ValueError("--test 已固定使用测试库 GI_Test 和 Raw 数据，不要再同时写 --db")
+        db_name = TEST_DB_NAME
     if not DB_NAME_PATTERN.fullmatch(db_name):
         raise ValueError("数据库名不合法：%r（只能用英文字母、数字、下划线和短横线，最多 63 个字符）" % db_name)
-    return db_name, remaining
+    return db_name, use_raw, remaining
 
 
 class PreflightError(Exception):
@@ -97,6 +110,8 @@ def load_field_map(path=FIELD_MAP_PATH):
 
     rename, drop, keep, placeholder = {}, set(), set(), {}
     for obf, plain in raw.items():
+        if not isinstance(plain, str):
+            raise ValueError("FieldMap 中 %s 的映射值不是字符串（可能是 null）；请先把映射补完整" % obf)
         if plain == "":
             drop.add(obf)
         elif plain == obf:

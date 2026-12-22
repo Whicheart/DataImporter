@@ -4,16 +4,16 @@ import re
 import sys
 
 from pymongo import MongoClient
-from _common import parse_db_option
+from _common import parse_import_options
 
 # ---------- 配置 ----------
 MONGO_URI = "mongodb://localhost:27017/"            # MongoDB 连接地址
-TEXTMAP_DIR = "../TextMap"                          # 文本表目录（相对 importer 目录）
 
 try:
-    DB_NAME, _ = parse_db_option(sys.argv[1:])
+    DB_NAME, USE_RAW, _ = parse_import_options(sys.argv[1:])
 except ValueError as exc:
     raise SystemExit(str(exc))
+TEXTMAP_DIR = "../Raw/TextMap" if USE_RAW else "../TextMap"  # 文本表目录（相对 importer 目录）
 
 # TextMap_Medium<lang>.json → text_map_<lang>_medium
 # TextMap<lang>.json        → text_map_<lang>

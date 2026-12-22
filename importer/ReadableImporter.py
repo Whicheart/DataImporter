@@ -4,16 +4,16 @@ import sys
 
 from collections import defaultdict
 from pymongo import MongoClient
-from _common import parse_db_option
+from _common import parse_import_options
 
 # ---------- 配置 ----------
-DATA_DIR = "../Readable/CHS"              # 故事文本目录（相对 importer 目录）
 MONGO_URI = "mongodb://localhost:27017/"  # MongoDB 连接地址
 
 try:
-    DB_NAME, _ = parse_db_option(sys.argv[1:])
+    DB_NAME, USE_RAW, _ = parse_import_options(sys.argv[1:])
 except ValueError as exc:
     raise SystemExit(str(exc))
+DATA_DIR = "../Raw/Readable/CHS" if USE_RAW else "../Readable/CHS"  # 故事文本目录（相对 importer 目录）
 
 # 文件名形如 <type><id>.txt 或 <type><id>_<idx>.txt，<idx> 从 1 开始
 FILE_PATTERN = re.compile(r"^([A-Za-z]+)(\d+)(?:_(\d+))?\.txt$")

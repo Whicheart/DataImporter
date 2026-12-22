@@ -10,6 +10,7 @@
     python ExcelConfigDataImporter.py --all --dry-run       预演全部，只打印条数
     python ExcelConfigDataImporter.py --all                 真的入库
     python ExcelConfigDataImporter.py --all --db GI_Test    导入到指定数据库（不写 --db 默认 GI）
+    python ExcelConfigDataImporter.py --all --test           试用：读 Raw 数据和 FieldMap.new.json，写入 GI_Test
 
 预检四道闸门，任何一道不过就整体放弃，库里一个字都不会动：
     1. 文件存在且能解析
@@ -25,13 +26,15 @@ from _common import (
     PreflightError,
     SpecError,
     DEFAULT_DB_NAME,
+    FIELD_MAP_PATH,
+    TEST_FIELD_MAP_PATH,
     build_docs,
     check_docs,
     check_spec_keys,
     flatten_curves,
     load_field_map,
     load_records,
-    parse_db_option,
+    parse_import_options,
     scan_coverage,
     scan_hash_fields,
 )
@@ -40,6 +43,7 @@ from _common import (
 MONGO_URI = "mongodb://localhost:27017/"
 DB_NAME = DEFAULT_DB_NAME
 ROOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+RAW_DIR = os.path.join(ROOT_DIR, "Raw")
 
 
 class Spec:
@@ -166,10 +170,10 @@ def print_specs():
 
 
 # ---------- 主流程 ----------
-def load_all(specs):
+def load_all(specs, data_root=ROOT_DIR):
     records_by_path = {}
     for spec in specs:
-        path = os.path.join(ROOT_DIR, spec.path)
+        path = os.path.join(data_root, spec.path)
         if not os.path.exists(path):
             raise SpecError("文件不存在：%s" % spec.path)
         try:
@@ -221,7 +225,7 @@ def run(argv):
         return 0
 
     try:
-        db_name, argv = parse_db_option(argv)
+        db_name, use_raw, argv = parse_import_options(argv)
     except ValueError as exc:
         print(exc)
         return 1
@@ -245,9 +249,13 @@ def run(argv):
             return 1
         specs = [spec for spec in specs if not spec.pending]
 
-    field_map = load_field_map()
     try:
-        records_by_path = load_all(specs)
+        field_map = load_field_map(TEST_FIELD_MAP_PATH if use_raw else FIELD_MAP_PATH)
+    except (OSError, ValueError) as exc:
+        print("读取 FieldMap 失败：%s" % exc)
+        return 1
+    try:
+        records_by_path = load_all(specs, RAW_DIR if use_raw else ROOT_DIR)
     except PreflightError as exc:
         print(str(exc))
         return 1
