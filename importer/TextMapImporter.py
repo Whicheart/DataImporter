@@ -1,13 +1,19 @@
 import json
 import os
 import re
+import sys
 
 from pymongo import MongoClient
+from _common import parse_db_option
 
 # ---------- 配置 ----------
 MONGO_URI = "mongodb://localhost:27017/"            # MongoDB 连接地址
-DB_NAME = "GI"                                      # 数据库名
 TEXTMAP_DIR = "../TextMap"                          # 文本表目录（相对 importer 目录）
+
+try:
+    DB_NAME, _ = parse_db_option(sys.argv[1:])
+except ValueError as exc:
+    raise SystemExit(str(exc))
 
 # TextMap_Medium<lang>.json → text_map_<lang>_medium
 # TextMap<lang>.json        → text_map_<lang>

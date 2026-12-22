@@ -1,13 +1,19 @@
 import os
 import re
+import sys
 
 from collections import defaultdict
 from pymongo import MongoClient
+from _common import parse_db_option
 
 # ---------- 配置 ----------
 DATA_DIR = "../Readable/CHS"              # 故事文本目录（相对 importer 目录）
 MONGO_URI = "mongodb://localhost:27017/"  # MongoDB 连接地址
-DB_NAME = "GI"                            # 数据库名
+
+try:
+    DB_NAME, _ = parse_db_option(sys.argv[1:])
+except ValueError as exc:
+    raise SystemExit(str(exc))
 
 # 文件名形如 <type><id>.txt 或 <type><id>_<idx>.txt，<idx> 从 1 开始
 FILE_PATTERN = re.compile(r"^([A-Za-z]+)(\d+)(?:_(\d+))?\.txt$")

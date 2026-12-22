@@ -9,6 +9,7 @@
     python ExcelConfigDataImporter.py material              只导入指定表（集合名或文件名都行）
     python ExcelConfigDataImporter.py --all --dry-run       预演全部，只打印条数
     python ExcelConfigDataImporter.py --all                 真的入库
+    python ExcelConfigDataImporter.py --all --db GI_Test    导入到指定数据库（不写 --db 默认 GI）
 
 预检四道闸门，任何一道不过就整体放弃，库里一个字都不会动：
     1. 文件存在且能解析
@@ -23,19 +24,21 @@ from _common import (
     Context,
     PreflightError,
     SpecError,
+    DEFAULT_DB_NAME,
     build_docs,
     check_docs,
     check_spec_keys,
     flatten_curves,
     load_field_map,
     load_records,
+    parse_db_option,
     scan_coverage,
     scan_hash_fields,
 )
 
 # ---------- 配置 ----------
 MONGO_URI = "mongodb://localhost:27017/"
-DB_NAME = "GI"
+DB_NAME = DEFAULT_DB_NAME
 ROOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 
@@ -217,6 +220,12 @@ def run(argv):
         usage()
         return 0
 
+    try:
+        db_name, argv = parse_db_option(argv)
+    except ValueError as exc:
+        print(exc)
+        return 1
+
     flags = {arg for arg in argv if arg.startswith("--")}
     names = [arg for arg in argv if not arg.startswith("--")]
 
@@ -273,12 +282,12 @@ def run(argv):
     from pymongo import MongoClient
 
     client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)
-    db = client[DB_NAME]
+    db = client[db_name]
     for spec in specs:
         coll = db[spec.coll]
         coll.drop()
         coll.insert_many(all_docs[spec.coll])
-        print("✓ %-28s %6d 条 → %s.%s" % (spec.coll, len(all_docs[spec.coll]), DB_NAME, spec.coll))
+        print("✓ %-28s %6d 条 → %s.%s" % (spec.coll, len(all_docs[spec.coll]), db_name, spec.coll))
     client.close()
     return 0
 

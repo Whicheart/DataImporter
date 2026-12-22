@@ -22,6 +22,32 @@ UINT32_ISH = 2 ** 31     # 游戏内 id 都在 1e8 量级，超过它基本就�
 # 占位标记
 PLACEHOLDER_KINDS = ("isAaaa", "aaaaTextMapHash", "aaaaType")
 
+DEFAULT_DB_NAME = "GI"
+DB_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,63}$")
+
+
+def parse_db_option(argv):
+    """取出可选的 --db 参数，返回 (数据库名, 其余参数)；不指定时默认 GI。"""
+    db_name = DEFAULT_DB_NAME
+    remaining = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--db":
+            if index + 1 >= len(argv) or argv[index + 1].startswith("--"):
+                raise ValueError("--db 后面要写数据库名，例如 --db GI_Test")
+            db_name = argv[index + 1]
+            index += 2
+        elif arg.startswith("--db="):
+            db_name = arg[len("--db="):]
+            index += 1
+        else:
+            remaining.append(arg)
+            index += 1
+    if not DB_NAME_PATTERN.fullmatch(db_name):
+        raise ValueError("数据库名不合法：%r（只能用英文字母、数字、下划线和短横线，最多 63 个字符）" % db_name)
+    return db_name, remaining
+
 
 class PreflightError(Exception):
     """所有预检错误的基类：抛出即代表本次入库整体放弃。"""
